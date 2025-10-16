@@ -1,0 +1,284 @@
+Perfect 👌 — since you’re using Replit, it’s very practical to build your mini project with Node.js, Express, and MongoDB Atlas as the backend database.
+
+Below is a detailed PRD-style (Project Plan + Implementation Guide) with step-by-step instructions you can copy directly into Replit and follow.
+This includes:
+
+🧱 Basic server structure
+
+👤 Simple login system with user creation (no JWT, just password hash check)
+
+🩺 API routes for Manufacturer, Supplier, Pharmacist & Patient
+
+🛢 How to set up MongoDB Atlas
+
+🌐 How to connect your HTML frontend
+
+📜 Mini Project Plan: “Medi” – Pharmacy Inventory Management System
+1. 🧰 Tech Stack
+
+Frontend: Your existing mp.html
+
+Backend: Node.js + Express
+
+Database: MongoDB Atlas (cloud)
+
+Password security: bcrypt
+
+CORS: To allow frontend access
+
+2. 📂 Folder Structure on Replit
+medi-mini-project/
+│
+├─ server.js
+├─ package.json
+├─ .env                # For MongoDB credentials
+├─ models/
+│    ├─ User.js
+│    └─ Drug.js
+├─ routes/
+│    ├─ authRoutes.js
+│    └─ drugRoutes.js
+├─ mp.html             # your frontend
+
+3. ⚙️ Initialize the Project
+
+In Replit shell:
+
+npm init -y
+npm install express cors mongoose bcrypt dotenv
+
+4. 🌐 Set Up MongoDB Atlas (Free Cloud Database)
+
+Go to 👉 https://www.mongodb.com/atlas
+
+Sign up for a free account.
+
+Create a Free Cluster (Shared Cluster).
+
+Add a username and password for DB access.
+
+Add your IP whitelist: 0.0.0.0/0 (allows access from anywhere — good for testing).
+
+Go to Database → Connect → Drivers and copy the connection string.
+Example:
+
+mongodb+srv://yourUsername:yourPassword@cluster0.abcde.mongodb.net/medi
+
+
+In Replit, create a file named .env:
+
+MONGO_URI="mongodb+srv://yourUsername:yourPassword@cluster0.abcde.mongodb.net/medi"
+PORT=3000
+
+
+⚠️ Don’t put quotes inside .env except around the URL if it has special characters.
+
+5. 🧠 Create Models
+📄 models/User.js
+const mongoose = require('mongoose');
+const bcrypt = require('bcrypt');
+
+const userSchema = new mongoose.Schema({
+  email: { type: String, required: true, unique: true },
+  password: { type: String, required: true },
+  role: { type: String, enum: ['manufacturer', 'supplier', 'pharmacist', 'patient'], required: true }
+});
+
+// Hash password before save
+userSchema.pre('save', async function(next) {
+  if (!this.isModified('password')) return next();
+  this.password = await bcrypt.hash(this.password, 10);
+  next();
+});
+
+userSchema.methods.comparePassword = function(candidate) {
+  return bcrypt.compare(candidate, this.password);
+};
+
+module.exports = mongoose.model('User', userSchema);
+
+📄 models/Drug.js
+const mongoose = require('mongoose');
+
+const drugSchema = new mongoose.Schema({
+  product_id: { type: String, unique: true, required: true },
+  name: { type: String, required: true },
+  manufacture_date: String,
+  expiry_date: String,
+  price: Number,
+  stock: Number
+});
+
+module.exports = mongoose.model('Drug', drugSchema);
+
+6. 🧭 Create Routes
+📄 routes/authRoutes.js
+const express = require('express');
+const router = express.Router();
+const User = require('../models/User');
+
+// Register new user
+router.post('/register', async (req, res) => {
+  try {
+    const { email, password, role } = req.body;
+    const user = new User({ email, password, role });
+    await user.save();
+    res.json({ message: 'User registered successfully!' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Login user
+router.post('/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await User.findOne({ email });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) return res.status(400).json({ error: 'Invalid password' });
+
+    res.json({ message: 'Login successful', role: user.role });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+module.exports = router;
+
+📄 routes/drugRoutes.js
+const express = require('express');
+const router = express.Router();
+const Drug = require('../models/Drug');
+
+// Add drug (Manufacturer)
+router.post('/add', async (req, res) => {
+  try {
+    const drug = new Drug(req.body);
+    await drug.save();
+    res.json({ message: 'Drug added successfully' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// View all drugs (All roles)
+router.get('/all', async (req, res) => {
+  const drugs = await Drug.find();
+  res.json(drugs);
+});
+
+// Dispense drug (Pharmacist)
+router.post('/dispense', async (req, res) => {
+  const { product_id, qty } = req.body;
+  const drug = await Drug.findOne({ product_id });
+  if (!drug) return res.status(404).json({ error: 'Drug not found' });
+
+  if (drug.stock < qty) return res.status(400).json({ error: 'Not enough stock' });
+  drug.stock -= qty;
+  await drug.save();
+
+  res.json({ message: `Dispensed ${qty} units of ${drug.name}`, remaining: drug.stock });
+});
+
+// Search drug (Patient)
+router.get('/search', async (req, res) => {
+  const { name } = req.query;
+  const drug = await Drug.findOne({ name: new RegExp(name, 'i') });
+  if (!drug || drug.stock <= 0) return res.status(404).json({ error: 'Drug not found or out of stock' });
+  res.json(drug);
+});
+
+module.exports = router;
+
+7. 🚀 Server Entry Point
+📄 server.js
+const express = require('express');
+const cors = require('cors');
+const mongoose = require('mongoose');
+const dotenv = require('dotenv');
+
+dotenv.config();
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+// Connect to MongoDB
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => console.log('✅ MongoDB connected'))
+  .catch(err => console.error(err));
+
+// Routes
+const authRoutes = require('./routes/authRoutes');
+const drugRoutes = require('./routes/drugRoutes');
+
+app.use('/api/auth', authRoutes);
+app.use('/api/drugs', drugRoutes);
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+
+8. 🌐 Frontend Integration (mp.html)
+
+Replace your existing “login” simulation in JavaScript with actual fetch calls:
+
+🧾 Example: Login
+fetch('https://your-replit-name.yourusername.repl.co/api/auth/login', {
+  method: 'POST',
+  headers: {'Content-Type':'application/json'},
+  body: JSON.stringify({ email, password })
+})
+.then(res => res.json())
+.then(data => {
+  if (data.error) alert(data.error);
+  else {
+    alert('Login success!');
+    // redirect based on data.role
+  }
+});
+
+9. 🧪 Test in Replit
+
+Click “Run” ▶️ in Replit.
+
+You should see:
+
+✅ MongoDB connected
+🚀 Server running on port 3000
+
+
+Use Postman or your frontend to:
+
+POST /api/auth/register to create a user.
+
+POST /api/auth/login to log in.
+
+POST /api/drugs/add to add medicine.
+
+GET /api/drugs/all to view stock.
+
+POST /api/drugs/dispense to reduce stock.
+
+GET /api/drugs/search?name=Paracetamol to search.
+
+10. 🔐 Optional Enhancements
+
+Add JWT authentication (jsonwebtoken) for security.
+
+Add cart & billing collection for patients.
+
+Add role-based route protection middleware.
+
+Deploy front + back together on Replit or separate for cleaner structure.
+
+✅ At this point:
+
+Your backend is connected to MongoDB Atlas
+
+Basic login and role selection works
+
+Manufacturer can add, Supplier can view, Pharmacist can dispense, Patient can search.
+
+Would you like me to give you the exact .env example and Replit “Secrets” setup for MongoDB Atlas too? (Replit has a Secrets tab — better than using .env directly.)
